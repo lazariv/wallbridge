@@ -20,15 +20,42 @@ RAM and almost no CPU.
 
 ## 1. Get the files
 
-Download `wallbridge-<version>-linux-<arch>.tar.gz` from the
-[releases](https://github.com/lazariv/wallbridge/releases): `arm64` for a Pi 3/4/5 with a 64-bit OS,
-`armv7` for a 32-bit OS, `amd64` for a PC. Or build it yourself (Go 1.26): `make dist` writes the same
-tarballs to `dist/`.
+Every [release](https://github.com/lazariv/wallbridge/releases) has a ready-to-install package per
+machine type; there is nothing to build. Run these on the Pi (logged in over SSH).
+
+**Which package?** `uname -m` tells you:
+
+| `uname -m` says | Package | Typical machine |
+|---|---|---|
+| `aarch64` | `arm64` | Raspberry Pi 3/4/5 with a 64-bit OS (Raspberry Pi OS 64-bit) |
+| `armv7l` | `armv7` | Raspberry Pi 2/3/4 with a 32-bit OS |
+| `x86_64` | `amd64` | a PC or server |
+
+**Download, check, unpack.** Set `V` to the newest version on the releases page and `A` to your
+package:
 
 ```bash
-scp wallbridge-*-linux-arm64.tar.gz pi@raspberrypi.local:
-ssh pi@raspberrypi.local 'tar xzf wallbridge-*-linux-arm64.tar.gz'
+V=0.4.2 A=arm64
+curl -fLO https://github.com/lazariv/wallbridge/releases/download/v$V/wallbridge-$V-linux-$A.tar.gz
+curl -fLO https://github.com/lazariv/wallbridge/releases/download/v$V/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+tar xzf wallbridge-$V-linux-$A.tar.gz
+cd wallbridge-$V-linux-$A
 ```
+
+The `sha256sum` line must print `wallbridge-…tar.gz: OK`. If it says `FAILED`, the download is
+damaged or not the published file: delete it and download it again. Don't install a package that
+fails this check.
+
+The folder now holds the program (`wallbridge`), `install.sh`, the systemd unit, `ems-switch`,
+`config.example.yaml`, README and LICENSE.
+
+Other ways to get it:
+
+- **From another computer:** download the package in a browser, then
+  `scp wallbridge-*-linux-arm64.tar.gz pi@raspberrypi.local:` and unpack it on the Pi as above.
+- **Build it yourself** (developers, other machine types; Go 1.26): `make dist` writes the same
+  packages to `dist/`.
 
 ## 2. Config and secrets
 
