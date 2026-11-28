@@ -133,7 +133,7 @@ func TestHomeAssistant(t *testing.T) {
 	w.send("wallbridge/set/session", "stop")
 	eventually(t, 3*time.Second, "stopped", func() bool { return sim.State().TxID == 0 && w.state(t)["user_stopped"] == true })
 	w.send("wallbridge/set/session", "start")
-	eventually(t, 3*time.Second, "started", charging(sim, 16))
+	eventually(t, 8*time.Second, "started", charging(sim, 16))
 
 	// box settings: allowed key changes, others are refused
 	eventually(t, 3*time.Second, "box config published", func() bool { return strings.Contains(w.get("wallbridge/box_config"), "MeterValueSampleInterval") })

@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.4.2 (2026-11-28)
 
+- EEBus: no more data race with the Steuerbox's writes. eebus-go hands out limit data that shares
+  memory with its own, and applies a write in whichever goroutine approves last (LPC and LPP both
+  approve every write). The bridge now holds one lock around every read of that data and every
+  approval it gives, so its reads are ordered before the writes that follow. It also no longer reads
+  the limit right after approving (it could see the old value there); the read after the write,
+  on DataUpdateLimit, is the one that counts, as it already was. A denied write no longer restarts
+  the running limit's duration.
 - Open-source release: module path `github.com/lazariv/wallbridge`, documentation in `docs/`, MIT
   license, CI and release workflows, `make dist`.
 - `wallbridge -eebus-new-identity <dir>` creates an EEBus certificate and key, and prints the SKI.

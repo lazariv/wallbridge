@@ -147,6 +147,14 @@ type EEBus struct {
 	now  func() time.Time
 	quit chan struct{}
 
+	// data orders our use of eebus-go's local data (limits, failsafe values) with the writes the
+	// Steuerbox makes to it. eebus-go hands out copies that share memory with its own data, and
+	// applies a write in whichever goroutine gives the last approval (LPC and LPP both approve every
+	// write on the shared LoadControl and DeviceConfiguration features). Every read and every
+	// approval of ours holds this lock, so each read is ordered before the writes that follow it.
+	// Lock order: data before mu, never the other way round.
+	data sync.Mutex
+
 	mu               sync.Mutex
 	connected        bool
 	state            string
@@ -360,7 +368,8 @@ func (e *EEBus) setStateLocked(s, why string) {
 func (e *EEBus) onEvent(ski string, _ spineapi.DeviceRemoteInterface, _ spineapi.EntityRemoteInterface, ev eebusapi.EventType) {
 	switch ev {
 	case cslpc.LimitWriteApprovalRequired:
-		wroteActive := false
+		wrote, wroteActive := false, false
+		e.data.Lock()
 		for msg, l := range e.lpc.PendingConsumptionLimits() {
 			if l.Value < 0 {
 				e.lpc.ApproveOrDenyConsumptionLimit(msg, false, "negative limit")
@@ -368,18 +377,26 @@ func (e *EEBus) onEvent(ski string, _ spineapi.DeviceRemoteInterface, _ spineapi
 				continue
 			}
 			e.lpc.ApproveOrDenyConsumptionLimit(msg, true, "")
-			wroteActive = wroteActive || l.IsActive
+			wrote, wroteActive = true, wroteActive || l.IsActive
+		}
+		e.data.Unlock()
+		if wrote {
 			e.mu.Lock()
 			e.markWriteLocked()
 			e.mu.Unlock()
 		}
-		e.refreshLimit(true)
+		// No refreshLimit here: the write may not be applied yet (LPP's approval may still be
+		// pending), so this would read the old limit. spine-go reports every applied write as a
+		// data change, which arrives as DataUpdateLimit below, after the write.
 		if wroteActive {
 			// eebus-go treats a limit whose (old) end time has passed as inactive (LPC guideline
 			// 2.2). A Steuerbox that writes an active limit without deleting an expired duration
 			// would be read as "no limit": make that visible.
 			time.AfterFunc(time.Second, func() {
-				if l, err := e.lpc.ConsumptionLimit(); err == nil && !l.IsActive {
+				e.data.Lock()
+				l, err := e.lpc.ConsumptionLimit()
+				e.data.Unlock()
+				if err == nil && !l.IsActive {
 					e.log.Event("lpc_limit_readback_inactive", "w", l.Value, "duration_s", l.Duration.Seconds())
 				}
 			})
@@ -387,27 +404,39 @@ func (e *EEBus) onEvent(ski string, _ spineapi.DeviceRemoteInterface, _ spineapi
 	case cslpc.DataUpdateLimit:
 		e.refreshLimit(true)
 	case cslpc.ConfigurationWriteApprovalRequired:
+		e.data.Lock()
 		for msg := range e.lpc.PendingDeviceConfigurations() {
 			e.lpc.ApproveOrDenyDeviceConfiguration(msg, true, "")
 		}
+		e.data.Unlock()
 	case cslpp.ConfigurationWriteApprovalRequired:
+		e.data.Lock()
 		for msg := range e.lpp.PendingDeviceConfigurations() {
 			e.lpp.ApproveOrDenyDeviceConfiguration(msg, true, "")
 		}
+		e.data.Unlock()
 	case cslpp.LimitWriteApprovalRequired:
 		// no production here: accept feed-in limits (<= 0) and ignore them
+		e.data.Lock()
 		for msg, l := range e.lpp.PendingProductionLimits() {
 			e.lpp.ApproveOrDenyProductionLimit(msg, l.Value <= 0, "")
 		}
+		e.data.Unlock()
 	case cslpc.DataUpdateFailsafeConsumptionActivePowerLimit:
-		if v, _, err := e.lpc.FailsafeConsumptionActivePowerLimit(); err == nil {
+		e.data.Lock()
+		v, _, err := e.lpc.FailsafeConsumptionActivePowerLimit()
+		e.data.Unlock()
+		if err == nil {
 			e.mu.Lock()
 			e.failsafeW = v
 			e.mu.Unlock()
 			e.log.Event("lpc_failsafe_limit", "w", v)
 		}
 	case cslpc.DataUpdateFailsafeDurationMinimum:
-		if d, _, err := e.lpc.FailsafeDurationMinimum(); err == nil {
+		e.data.Lock()
+		d, _, err := e.lpc.FailsafeDurationMinimum()
+		e.data.Unlock()
+		if err == nil {
 			e.mu.Lock()
 			e.failsafeMin = d
 			e.mu.Unlock()
@@ -432,6 +461,8 @@ func (e *EEBus) markWriteLocked() { e.limitReceived = e.now() }
 // taken from the event: whichever runs last sees the newest data.
 // written=true: a write or data update happened, so a duration (reported as time left) restarts.
 func (e *EEBus) refreshLimit(written bool) {
+	e.data.Lock() // held to the end: two refreshes apply their reads in the order they made them
+	defer e.data.Unlock()
 	e.mu.Lock()
 	l, err := e.lpc.ConsumptionLimit()
 	if err != nil {
