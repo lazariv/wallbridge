@@ -1,0 +1,9 @@
+/bin/
+/dist/
+.DS_Store
+# local configs and secrets never belong in the repository
+/config.yaml
+*.local.yaml
+*.pem
+mqtt-password
+secrets/

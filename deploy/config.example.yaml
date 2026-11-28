@@ -1,0 +1,46 @@
+# /etc/wallbridge/config.yaml - all keys with their defaults, see docs/configuration.md
+# No secrets in here: the MQTT password and the EEBus key are separate files.
+
+ocpp:
+  port: 8887                        # the box connects to ws://<this host>:8887/<station_id> (evcc uses 8887 too)
+  station_id: SN1234567890ABCD      # the box's OCPP identity (its serial number); only this box may connect
+  id_tag: wallbridge                # idTag of the sessions the bridge starts
+  allowed_tags: [a1b2c3d4]          # RFID cards that may start/stop a session (empty = any card)
+  trace: false                      # true: every OCPP message in the log
+
+box:
+  min_current: 8                    # the box's minChargeCurrent (AXIbox 11K: 8 A)
+  max_current: 16
+  voltage: 230
+  assume_phases: 3                  # until the car's phases are measured: 3 is always safe for §14a
+  current_steps: [8, 10, 13, 16]    # the pilot currents the box can set ([] = any whole amp; learned anyway)
+  resume_method: restart            # how the box resumes after a 0 A pause; "" = find out and remember
+
+start_mode: fast                    # fast | off: what the bridge does when a car is plugged in
+data_dir: /var/lib/wallbridge       # events-YYYY-MM.jsonl (control log) and state.json
+
+http:
+  listen: 127.0.0.1:7071            # local API (empty = off)
+  test_api: false                   # true: POST /api/test/gridlimit?w=4200 simulates a §14a limit
+
+mqtt:                               # Home Assistant (leave broker empty to switch it off)
+  broker: tcp://homeassistant.local:1883
+  username: wallbridge              # a Home Assistant user made for the bridge
+  password_file: /etc/wallbridge/mqtt-password
+  topic: wallbridge
+  client_id: wallbridge             # also the Home Assistant device identity
+  device_name: Wallbox
+
+eebus:                              # the Steuerbox (§14a EnWG, EEBus LPC)
+  enabled: false                    # see docs/eebus.md before switching it on
+  port: 4712
+  cert_file: /etc/wallbridge/eebus-cert.pem   # wallbridge -eebus-new-identity DIR, or evcc's certificate
+  key_file: /etc/wallbridge/eebus-key.pem
+  ship_id: ""                       # "" = WALLBRIDGE-<SKI>; taking over evcc's identity: evcc's SHIP ID
+  steuerbox_ski: ""                 # the Steuerbox's SKI; without it no Steuerbox is trusted and no limit applies
+  interfaces: []                    # network interfaces for mDNS, e.g. [eth1]; empty = all
+  failsafe_limit: 4200              # W, until the Steuerbox sets its own
+  failsafe_duration: 2h
+  nominal_max: 11000                # W, the box's maximum
+
+log_level: info                     # info | debug

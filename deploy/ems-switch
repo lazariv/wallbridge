@@ -1,0 +1,25 @@
+#!/bin/sh
+# ems-switch - choose which program controls the wallbox: evcc or wallbridge.
+#   sudo ems-switch bridge     wallbridge now and after every boot, evcc off
+#   sudo ems-switch evcc       evcc now and after every boot, wallbridge off
+#   ems-switch                 which one runs
+# Both use port 8887 (the box needs no change). The box reconnects within about a minute.
+set -e
+case "${1:-status}" in
+evcc)
+	systemctl disable --now wallbridge.service 2>/dev/null || true
+	systemctl enable --now evcc.service
+	;;
+bridge)
+	systemctl disable --now evcc.service 2>/dev/null || true
+	systemctl enable --now wallbridge.service
+	;;
+status) ;;
+*)
+	echo "usage: ems-switch evcc|bridge|status" >&2
+	exit 1
+	;;
+esac
+for s in evcc wallbridge; do
+	printf '%-11s %-9s %s\n' "$s" "$(systemctl is-active "$s.service" 2>/dev/null)" "$(systemctl is-enabled "$s.service" 2>/dev/null)"
+done

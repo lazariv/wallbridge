@@ -1,0 +1,25 @@
+[Unit]
+Description=wallbridge - §14a bridge for the AXIbox 11K (OCPP, EEBus, MQTT)
+Documentation=https://github.com/lazariv/wallbridge
+# Not network-online: the OCPP server listens on all interfaces, and MQTT and EEBus retry by themselves.
+# With a laptop on the Ethernet port (no DHCP) network-online held the start back by about a minute.
+After=network.target
+# Only one program may control the box (it connects to one OCPP server on port 8887)
+# and answer the Steuerbox under the SKI. Starting this one stops evcc, if it is installed.
+Conflicts=evcc.service
+
+[Service]
+ExecStart=/usr/local/bin/wallbridge -config /etc/wallbridge/config.yaml
+User=wallbridge
+Group=wallbridge
+StateDirectory=wallbridge
+StateDirectoryMode=0750
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
